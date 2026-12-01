@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>농장 체험 관리 · 관리자</title>
+  <link rel="stylesheet" href="css/common.css" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body class="admin-body">
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- T1: 관리자 로그인 -->
+  <section id="admin-login-view" class="admin-login-wrap">
+    <div class="admin-login-card">
+      <h1 class="admin-login-title">농장 체험 관리 로그인</h1>
+      <p class="admin-login-sub">방문 통계, 선물 지급, 체험 장소 및 QR을 관리합니다.</p>
+
+      <form id="admin-login-form">
+        <div class="form-group">
+          <label for="admin-email">관리자 이메일</label>
+          <input id="admin-email" type="email" class="admin-input" placeholder="admin@farm.com" required />
+        </div>
+        <div class="form-group">
+          <label for="admin-password">비밀번호</label>
+          <input id="admin-password" type="password" class="admin-input" placeholder="비밀번호 입력" required />
+        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%; margin-bottom: 10px;">
+          이메일로 로그인
+        </button>
+      </form>
+
+      <button id="google-demo-login-btn" type="button" class="btn btn-outline" style="width: 100%;">
+        Google 계정으로 로그인 (데모)
+      </button>
+
+      <div class="demo-login-hint">
+        <strong>테스트용 관리자 계정</strong><br />
+        이메일: <code>admin@farm.com</code> / 비밀번호: <code>farm1234</code><br />
+        <a href="index.html" style="display: inline-block; margin-top: 8px; color: var(--admin-primary);">← 가족용 앱으로 돌아가기</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 관리자 메인 레이아웃 (T2 ~ T5) -->
+  <div id="admin-app-layout" class="admin-layout hidden">
+    <aside class="admin-sidebar">
+      <div class="sidebar-brand">🌾 농장 체험 관리</div>
+      <nav class="sidebar-nav" aria-label="관리자 메뉴">
+        <button type="button" class="nav-item active" data-tab="dashboard">📊 대시보드</button>
+        <button type="button" class="nav-item" data-tab="visits">👨‍👩‍👧‍👦 가족별 기록</button>
+        <button type="button" class="nav-item" data-tab="rewards">🎁 선물 관리</button>
+        <button type="button" class="nav-item" data-tab="spots">📍 장소 · QR 관리</button>
+      </nav>
+      <div class="sidebar-footer">
+        <span id="admin-user-email">admin@farm.com</span>
+        <a href="index.html" style="color: #93C5FD;">가족용 앱 열기 ↗</a>
+        <button id="admin-logout-btn" type="button" class="btn btn-outline btn-sm" style="color: #E2E8F0; border-color: #475569; background: transparent;">
+          로그아웃
+        </button>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <!-- T2: 대시보드 -->
+      <section id="tab-dashboard" class="tab-section">
+        <div class="page-header">
+          <h2 class="page-title">운영 대시보드</h2>
+          <div class="toolbar">
+            <input id="dashboard-date" type="date" class="admin-input" style="width: auto;" />
+            <button id="dashboard-refresh-btn" type="button" class="btn btn-outline">🔄 새로고침</button>
+            <button id="export-csv-btn" type="button" class="btn btn-primary">📥 통계 CSV 내려받기</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">당일 방문 가족 수</div>
+            <div id="kpi-visits" class="kpi-value">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">투어 완료 가족</div>
+            <div id="kpi-completed" class="kpi-value">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">선물 지급 완료</div>
+            <div id="kpi-redeemed" class="kpi-value">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">총 스탬프 적립 수</div>
+            <div id="kpi-stamps" class="kpi-value">0</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3 class="panel-title">체험 장소별 스탬프 획득 현황 (동률 공동 순위)</h3>
+          <div id="spot-bar-chart" class="bar-chart"></div>
+        </div>
+      </section>
+
+      <!-- T3: 가족별 기록 -->
+      <section id="tab-visits" class="tab-section hidden">
+        <div class="page-header">
+          <h2 class="page-title">가족별 방문 기록</h2>
+          <div class="toolbar">
+            <input id="visits-date-filter" type="date" class="admin-input" style="width: auto;" />
+            <input id="visits-search-input" type="text" class="admin-input" placeholder="가족 이름 검색..." style="width: 200px;" />
+            <button id="visits-refresh-btn" type="button" class="btn btn-outline">🔄 새로고침</button>
+          </div>
+        </div>
+
+        <div class="panel table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>방문 ID</th>
+                <th>가족 이름</th>
+                <th>방문 시각</th>
+                <th>진행률</th>
+                <th>상태</th>
+                <th>상세</th>
+              </tr>
+            </thead>
+            <tbody id="visits-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- T4: 선물 관리 -->
+      <section id="tab-rewards" class="tab-section hidden">
+        <div class="page-header">
+          <h2 class="page-title">선물 지급 관리</h2>
+          <div class="toolbar">
+            <button id="rewards-refresh-btn" type="button" class="btn btn-outline">🔄 새로고침</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3 class="panel-title">확인 코드로 빠른 지급</h3>
+          <form id="quick-redeem-form" class="toolbar">
+            <input id="quick-redeem-code" type="text" class="admin-input" placeholder="확인 코드 입력 (예: FARM-ACORN2)" style="width: 280px; text-transform: uppercase;" required />
+            <button type="submit" class="btn btn-primary">코드 확인 및 지급 승인</button>
+          </form>
+        </div>
+
+        <div class="panel table-wrap">
+          <h3 class="panel-title">완료 가족 및 지급 현황</h3>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>가족 이름</th>
+                <th>방문 ID</th>
+                <th>확인 코드</th>
+                <th>지급 상태</th>
+                <th>처리</th>
+              </tr>
+            </thead>
+            <tbody id="rewards-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- T5: 장소 관리 -->
+      <section id="tab-spots" class="tab-section hidden">
+        <div class="page-header">
+          <h2 class="page-title">체험 장소 및 QR 관리</h2>
+          <div class="toolbar">
+            <button id="add-spot-btn" type="button" class="btn btn-primary">+ 새 장소 등록</button>
+          </div>
+        </div>
+
+        <div class="panel table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>순서</th>
+                <th>캐릭터</th>
+                <th>장소명</th>
+                <th>상태</th>
+                <th>활성 QR 토큰</th>
+                <th>관리</th>
+              </tr>
+            </thead>
+            <tbody id="spots-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 가족 상세 모달 -->
+  <div id="visit-detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title">방문 상세 기록</h3>
+        <button type="button" class="btn btn-outline btn-sm modal-close-btn">닫기</button>
+      </div>
+      <div id="visit-detail-content"></div>
+    </div>
+  </div>
+
+  <!-- 장소 등록/수정 모달 -->
+  <div id="spot-form-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="spot-modal-title" class="modal-title">체험 장소 등록</h3>
+        <button type="button" class="btn btn-outline btn-sm modal-close-btn">닫기</button>
+      </div>
+      <form id="spot-edit-form">
+        <input id="spot-edit-id" type="hidden" />
+        <div class="form-group">
+          <label for="spot-edit-name">장소명</label>
+          <input id="spot-edit-name" type="text" class="admin-input" placeholder="예: 토끼 체험장" required />
+        </div>
+        <div class="form-group">
+          <label for="spot-edit-icon">캐릭터</label>
+          <select id="spot-edit-icon" class="admin-select">
+            <option value="chick">병아리</option>
+            <option value="rabbit">아기 토끼</option>
+            <option value="pig">아기 돼지</option>
+            <option value="calf">송아지</option>
+            <option value="sheep">아기 양</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="spot-edit-order">표시 순서</label>
+          <input id="spot-edit-order" type="number" min="1" class="admin-input" value="1" required />
+        </div>
+        <div class="form-group">
+          <label for="spot-edit-desc">한 줄 안내</label>
+          <input id="spot-edit-desc" type="text" class="admin-input" placeholder="아이들에게 보여줄 장소 설명" />
+        </div>
+        <div class="form-group">
+          <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+            <input id="spot-edit-active" type="checkbox" checked />
+            <span>신규 방문 투어에 포함 (활성)</span>
+          </label>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%;">저장하기</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- QR 출력 모달 -->
+  <div id="qr-print-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header no-print">
+        <h3 class="modal-title">체험 장소 QR 코드</h3>
+        <button type="button" class="btn btn-outline btn-sm modal-close-btn">닫기</button>
+      </div>
+      <div class="qr-print-card">
+        <div id="qr-print-char" style="display:flex; justify-content:center;"></div>
+        <h4 id="qr-print-spot-name" style="font-size: 1.4rem; font-weight: 800; margin-top: 8px;">장소명</h4>
+        <p style="font-size: 0.9rem; color: var(--admin-muted);">스탬프 투어 앱으로 아래 QR을 찍어주세요!</p>
+        <div id="qr-code-render"></div>
+        <code id="qr-print-token" style="font-size: 0.8rem; color: var(--admin-muted);"></code>
+      </div>
+      <div class="toolbar no-print" style="justify-content: flex-end;">
+        <button id="qr-reissue-btn" type="button" class="btn btn-outline">🔄 QR 재발급 (기존 폐기)</button>
+        <button id="qr-print-btn" type="button" class="btn btn-primary">🖨️ 인쇄하기</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/characters.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

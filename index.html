@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>농장 체험 스탬프 투어</title>
+  <link rel="stylesheet" href="css/common.css" />
+  <link rel="stylesheet" href="css/family.css" />
+</head>
+<body class="family-body">
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <main class="family-shell">
+    <!-- A1: 시작 화면 -->
+    <section id="screen-start" class="screen">
+      <div id="start-scenery" class="scenery-header"></div>
+
+      <div class="start-content">
+        <div>
+          <h1 class="app-title">농장 체험 스탬프 투어</h1>
+          <p class="app-subtitle">농장 곳곳을 탐험하고 스탬프를 모아 선물을 받아요!</p>
+        </div>
+
+        <div class="guide-hero">
+          <div class="speech-bubble">우리 농장에 놀러 왔구나!</div>
+          <div id="start-guide-character"></div>
+        </div>
+
+        <form id="start-form" class="start-form clay-card" novalidate>
+          <div>
+            <label for="family-name-input" class="input-label">우리 가족 이름 (별명)</label>
+            <input
+              id="family-name-input"
+              type="text"
+              class="clay-input"
+              placeholder="예: 행복 가족, 토끼네"
+              maxlength="20"
+              autocomplete="off"
+              required
+            />
+            <p class="input-hint">실명 대신 별명을 입력해도 좋아요 (1~20자, 개인정보 미수집)</p>
+          </div>
+          <button id="start-submit-btn" type="submit" class="clay-btn clay-btn-primary">
+            <span>🌱 탐험 시작하기!</span>
+          </button>
+        </form>
+
+        <div class="admin-entry-link">
+          <a href="admin.html">농장 관리자 화면으로 이동</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- A2: 스탬프 지도 화면 -->
+    <section id="screen-map" class="screen hidden">
+      <header class="map-header">
+        <div class="header-top-row">
+          <div class="family-badge">
+            <span id="map-family-name" class="family-name-text">행복 가족</span>
+            <span id="map-visit-date" class="visit-date-text">2026-12-01</span>
+          </div>
+          <div class="header-actions">
+            <button id="toggle-view-btn" type="button" class="icon-pill-btn" aria-label="지도와 목록 보기 전환">
+              📋 목록
+            </button>
+            <button id="toggle-sound-btn" type="button" class="icon-pill-btn" aria-label="효과음 켜기 또는 끄기">
+              🔊 소리
+            </button>
+          </div>
+        </div>
+
+        <div class="progress-box">
+          <div class="progress-meta">
+            <span>우리 가족 탐험 진행률</span>
+            <span id="progress-count-text" class="progress-count">0 / 5</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
+            <div id="progress-fill" class="progress-fill"></div>
+          </div>
+          <div class="progress-stages">
+            <span>🌰 씨앗</span>
+            <span>🌱 새싹</span>
+            <span>🌷 꽃봉오리</span>
+            <span>🌻 만개!</span>
+          </div>
+        </div>
+      </header>
+
+      <div id="trail-map-view" class="trail-map-container">
+        <div class="trail-guide-tip">
+          <div id="map-mini-guide"></div>
+          <p id="map-guide-message">순서 상관없이 가까운 체험 장소부터 찾아가 보세요!</p>
+        </div>
+        <div id="trail-board" class="trail-board"></div>
+      </div>
+
+      <div id="spot-list-view" class="spot-list-view hidden"></div>
+
+      <div class="map-bottom-bar">
+        <button id="open-scan-btn" type="button" class="clay-btn clay-btn-warm">
+          <span>📷 QR 찍기</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- A3: QR 스캔 화면 -->
+    <section id="screen-scan" class="screen hidden">
+      <div class="scan-top-bar">
+        <span style="font-family: var(--font-display); font-size: 1.25rem;">QR 스캔하기</span>
+        <button id="close-scan-btn" type="button" class="scan-close-btn">✕ 닫기</button>
+      </div>
+
+      <div class="scan-stage">
+        <div class="scan-guide-row">
+          <div id="scan-mini-guide"></div>
+          <div class="speech-bubble" style="font-size: 1rem;">QR을 네모 안에 넣어 봐요!</div>
+        </div>
+
+        <div class="camera-box">
+          <video id="qr-video" playsinline muted class="hidden"></video>
+          <canvas id="qr-canvas" class="hidden"></canvas>
+          <div class="scan-reticle"></div>
+          <div id="camera-fallback-msg" class="camera-fallback-msg">
+            카메라를 준비하고 있어요...
+          </div>
+        </div>
+      </div>
+
+      <!-- PC / 테스트 환경용 QR 시뮬레이터 -->
+      <div class="demo-qr-panel">
+        <p class="demo-qr-title">🧪 카메라 없이 테스트하기 (체험 장소 QR 시뮬레이션)</p>
+        <div id="demo-qr-buttons" class="demo-qr-grid"></div>
+      </div>
+    </section>
+
+    <!-- A4: 스탬프 획득 화면 -->
+    <section id="screen-earned" class="screen hidden">
+      <div class="speech-bubble">잘했어요! 멋진 스탬프를 모았네요!</div>
+      <div id="earned-stamp-circle" class="earned-stamp-pop"></div>
+      <div>
+        <h2 id="earned-spot-name" class="earned-title">토끼 체험장</h2>
+        <p id="earned-progress-msg" class="earned-subtitle">지금까지 1개의 스탬프를 모았어요!</p>
+      </div>
+      <button id="earned-continue-btn" type="button" class="clay-btn clay-btn-primary" style="width: 100%; max-width: 320px;">
+        다음 장소 찾아가기 →
+      </button>
+    </section>
+
+    <!-- A5: 완료 및 선물 확인 코드 화면 -->
+    <section id="screen-complete" class="screen hidden">
+      <div id="confetti-layer" class="confetti-layer"></div>
+
+      <div class="complete-card clay-card">
+        <div class="speech-bubble" style="margin-bottom: 10px;">우와! 모든 스탬프를 모았어요!</div>
+        <div id="complete-gift-box" style="display: flex; justify-content: center;"></div>
+        <div id="complete-friends-parade" class="friends-parade"></div>
+
+        <h2 style="font-family: var(--font-display); font-size: 1.75rem; margin-top: 6px;">
+          탐험 완료를 축하해요!
+        </h2>
+        <p style="font-size: 0.95rem; color: var(--text-muted); margin-top: 4px;">
+          안내소 직원에게 아래 확인 코드를 보여주고 선물을 받으세요.
+        </p>
+
+        <div class="reward-code-box">
+          <div class="reward-code-label">선물 확인 코드</div>
+          <div id="reward-code-value" class="reward-code-value">FARM-000000</div>
+          <div style="font-size: 0.82rem; color: var(--text-muted);">
+            방문 ID: <span id="complete-visit-id"></span>
+          </div>
+        </div>
+
+        <div id="complete-stamp-board" class="mini-stamp-board"></div>
+
+        <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 18px;">
+          <button id="check-redeem-btn" type="button" class="clay-btn clay-btn-warm">
+            🎁 선물 수령 확인하기
+          </button>
+          <button id="back-to-map-btn" type="button" class="clay-btn clay-btn-soft" style="height: 48px; font-size: 1rem;">
+            스탬프 지도 다시 보기
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- A6: 지급 완료 화면 -->
+    <section id="screen-redeemed" class="screen hidden">
+      <div class="speech-bubble">오늘의 탐험을 마쳤어요!</div>
+      <div id="redeemed-guide-char"></div>
+      <div class="clay-card" style="width: 100%;">
+        <h2 style="font-family: var(--font-display); font-size: 1.85rem; color: #2F855A;">
+          선물 수령 완료!
+        </h2>
+        <p id="redeemed-family-msg" style="margin-top: 8px; color: var(--text-muted);">
+          오늘 농장에서 즐거운 추억 만드셨나요?
+        </p>
+        <p id="redeemed-time-msg" style="margin-top: 6px; font-size: 0.85rem; color: var(--text-muted);"></p>
+      </div>
+      <button id="new-tour-btn" type="button" class="clay-btn clay-btn-soft" style="width: 100%; max-width: 300px;">
+        새로운 가족으로 시작하기
+      </button>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/characters.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/family.js"></script>
+</body>
+</html>
