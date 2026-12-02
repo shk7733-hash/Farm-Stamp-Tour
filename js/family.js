@@ -283,9 +283,9 @@
     }
   }
 
-  function handleScannedQR(qrData) {
+  async function handleScannedQR(qrData) {
     if (!currentVisit) return;
-    const res = FarmStore.scanQR(currentVisit.id, qrData);
+    const res = await FarmStore.scanQR(currentVisit.id, qrData);
 
     if (!res.ok) {
       FarmSound.playError();
@@ -340,7 +340,7 @@
   // Event Listeners
   function bindEvents() {
     // A1 Start Form
-    document.getElementById('start-form').addEventListener('submit', (e) => {
+    document.getElementById('start-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const input = document.getElementById('family-name-input');
       const btn = document.getElementById('start-submit-btn');
@@ -351,7 +351,7 @@
       }
 
       btn.disabled = true;
-      const res = FarmStore.startVisit(input.value, startRequestId);
+      const res = await FarmStore.startVisit(input.value, startRequestId);
       btn.disabled = false;
 
       if (!res.ok) {
@@ -465,11 +465,7 @@
   }
 
   // Init & Session Recovery (F8)
-  function init() {
-    initStaticCharacters();
-    updateSoundButton();
-    bindEvents();
-
+  function restoreOrStart() {
     const savedVisit = FarmStore.getCurrentFamilyVisit();
     if (savedVisit) {
       currentVisit = savedVisit;
@@ -486,6 +482,29 @@
     } else {
       showScreen('start');
     }
+  }
+
+  function init() {
+    initStaticCharacters();
+    updateSoundButton();
+    bindEvents();
+    restoreOrStart();
+
+    FarmStore.initCloudSync('family', () => {
+      if (currentVisit) {
+        const updated = FarmStore.getVisitById(currentVisit.id);
+        if (updated) {
+          currentVisit = updated;
+          if (!screens.complete.classList.contains('hidden') && updated.status === 'redeemed') {
+            renderRedeemedScreen();
+            showScreen('redeemed');
+            showToast('선물 지급이 확인되었어요!', 'success');
+          } else if (!screens.map.classList.contains('hidden')) {
+            renderMapScreen();
+          }
+        }
+      }
+    });
   }
 
   init();

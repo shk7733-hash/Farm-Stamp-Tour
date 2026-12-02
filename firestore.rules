@@ -1,0 +1,51 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
+    }
+
+    // 체험 장소: 로그인한 사용자(익명 포함) 읽기 가능, 관리자만 쓰기
+    match /spots/{spotId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // QR 토큰: 로그인한 사용자 검증용 읽기, 관리자만 발급/폐기
+    match /qr_tokens/{tokenId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // 방문 기록: 본인 방문 또는 관리자만 읽기/쓰기
+    match /visits/{visitId} {
+      allow read: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // 스탬프: 본인 스탬프 또는 관리자만 읽기, 본인만 생성
+    match /stamps/{stampId} {
+      allow read: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+    }
+
+    // 선물: 로그인 사용자 생성/조회(본인) 및 관리자 지급 승인
+    match /rewards/{visitId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isAdmin();
+    }
+
+    // 관리자 목록: 직접 수정 차단
+    match /admins/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+  }
+}

@@ -1,12 +1,14 @@
 /**
- * Farm Stamp Tour - Shared Data Store (localStorage-backed)
- * Mirrors the Firestore schema in PRD Section 6:
- * spots, qr_tokens, visits, stamps, rewards, admins
+ * Farm Stamp Tour - Shared Data Store (Firebase Firestore + localStorage Dual-Sync)
+ * Preserves existing localStorage data while syncing with Cloud Firestore.
  */
 (function (global) {
   const STORAGE_KEY = 'farm_stamp_tour_db_v1';
   const SESSION_KEY = 'farm_stamp_tour_family_session_v1';
   const ADMIN_SESSION_KEY = 'farm_stamp_tour_admin_session_v1';
+
+  let unsubscribeVisit = null;
+  let unsubscribeAdmin = null;
 
   function getKSTDateString(date = new Date()) {
     const utc = date.getTime() + date.getTimezoneOffset() * 60000;
@@ -60,7 +62,7 @@
     const qr_tokens = spots.map((s) => {
       const token = `FARMQR:${s.id}:DEMO2026`;
       return {
-        id: generateId('qt'),
+        id: 'qt_' + s.id,
         spotId: s.id,
         token,
         tokenHash: simpleHash(token),
@@ -70,7 +72,6 @@
       };
     });
 
-    // Sample visits for today so Admin Dashboard shows meaningful initial stats
     const visits = [
       {
         id: 'v_demo_1',
@@ -108,7 +109,6 @@
     ];
 
     const stamps = [
-      // v_demo_1: all 5
       ...spots.map((s, idx) => ({
         id: `v_demo_1_${s.id}`,
         visitId: 'v_demo_1',
@@ -118,7 +118,6 @@
         earnedDate: today,
         earnedAt: now - 3600000 * 3 + idx * 600000,
       })),
-      // v_demo_2: all 5
       ...spots.map((s, idx) => ({
         id: `v_demo_2_${s.id}`,
         visitId: 'v_demo_2',
@@ -128,7 +127,6 @@
         earnedDate: today,
         earnedAt: now - 3600000 * 2 + idx * 300000,
       })),
-      // v_demo_3: 3 spots
       ...spots.slice(0, 3).map((s, idx) => ({
         id: `v_demo_3_${s.id}`,
         visitId: 'v_demo_3',
@@ -173,7 +171,7 @@
         return seed;
       }
       return JSON.parse(raw);
-    } catch (e) {
+    } catch {
       const seed = createSeedDatabase();
       saveDB(seed);
       return seed;
@@ -184,7 +182,13 @@
     localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
   }
 
-  // Family Session
+  function mergeByKey(localArr, cloudArr, keyField = 'id') {
+    const map = new Map();
+    (localArr || []).forEach((item) => map.set(item[keyField], item));
+    (cloudArr || []).forEach((item) => map.set(item[keyField], item));
+    return Array.from(map.values());
+  }
+
   function getFamilySession() {
     try {
       const raw = localStorage.getItem(SESSION_KEY);
@@ -202,7 +206,6 @@
     }
   }
 
-  // Admin Session
   function getAdminSession() {
     try {
       const raw = localStorage.getItem(ADMIN_SESSION_KEY);
@@ -220,9 +223,150 @@
     }
   }
 
-  // API Methods
+  // Firebase Helpers
+  function fb() {
+    return global.FarmFirebase && global.FarmFirebase.isAvailable ? global.FarmFirebase : null;
+  }
+
+  async function ensureFamilyAuth() {
+    const f = fb();
+    if (!f) return null;
+    try {
+      if (!f.auth.currentUser) {
+        const cred = await f.auth.signInAnonymously();
+        return cred.user ? cred.user.uid : null;
+      }
+      return f.auth.currentUser.uid;
+    } catch (err) {
+      console.warn('[Firebase Auth] 익명 로그인 실패 (로컬 UID 사용):', err.message || err);
+      return null;
+    }
+  }
+
+  async function seedFirestoreIfEmpty() {
+    const f = fb();
+    if (!f) return;
+    try {
+      const spotsSnap = await f.db.collection('spots').limit(1).get();
+      if (spotsSnap.empty) {
+        const localDb = loadDB();
+        const batch = f.db.batch();
+        localDb.spots.forEach((s) => {
+          batch.set(f.db.collection('spots').doc(s.id), s);
+        });
+        localDb.qr_tokens.forEach((t) => {
+          batch.set(f.db.collection('qr_tokens').doc(t.id), t);
+        });
+        await batch.commit();
+        console.info('[Firebase] 기본 체험 장소 및 QR 데이터를 Firestore에 초기화했습니다.');
+      }
+    } catch (err) {
+      console.warn('[Firebase] 초기 데이터 시드 건너뜀:', err.message || err);
+    }
+  }
+
+  async function writeDocToCloud(collection, docId, data) {
+    const f = fb();
+    if (!f) return;
+    try {
+      await f.db.collection(collection).doc(docId).set(data, { merge: true });
+    } catch (err) {
+      console.warn(`[Firebase] ${collection}/${docId} 저장 실패 (로컬에 보존됨):`, err.message || err);
+    }
+  }
+
   const Store = {
     getKSTDateString,
+
+    async initCloudSync(mode = 'family', onUpdate = null) {
+      const f = fb();
+      if (!f) return { connected: false };
+
+      try {
+        if (mode === 'family') {
+          const cloudUid = await ensureFamilyAuth();
+          const session = getFamilySession();
+          if (cloudUid && session && !session.uid) {
+            setFamilySession({ ...session, uid: cloudUid });
+          }
+        }
+
+        await seedFirestoreIfEmpty();
+
+        const [spotsSnap, tokensSnap] = await Promise.all([
+          f.db.collection('spots').get(),
+          f.db.collection('qr_tokens').get(),
+        ]);
+
+        const db = loadDB();
+        if (!spotsSnap.empty) {
+          db.spots = mergeByKey(db.spots, spotsSnap.docs.map((d) => ({ id: d.id, ...d.data() })), 'id');
+        }
+        if (!tokensSnap.empty) {
+          db.qr_tokens = mergeByKey(db.qr_tokens, tokensSnap.docs.map((d) => ({ id: d.id, ...d.data() })), 'id');
+        }
+
+        if (mode === 'family') {
+          const session = getFamilySession();
+          if (session && session.visitId) {
+            const [visitDoc, stampsSnap, rewardDoc] = await Promise.all([
+              f.db.collection('visits').doc(session.visitId).get(),
+              f.db.collection('stamps').where('visitId', '==', session.visitId).get(),
+              f.db.collection('rewards').doc(session.visitId).get(),
+            ]);
+            if (visitDoc.exists) {
+              db.visits = mergeByKey(db.visits, [{ id: visitDoc.id, ...visitDoc.data() }], 'id');
+            }
+            if (!stampsSnap.empty) {
+              db.stamps = mergeByKey(db.stamps, stampsSnap.docs.map((d) => ({ id: d.id, ...d.data() })), 'id');
+            }
+            if (rewardDoc.exists) {
+              db.rewards = mergeByKey(db.rewards, [{ visitId: rewardDoc.id, ...rewardDoc.data() }], 'visitId');
+            }
+
+            if (unsubscribeVisit) unsubscribeVisit();
+            unsubscribeVisit = f.db.collection('visits').doc(session.visitId).onSnapshot((snap) => {
+              if (snap.exists) {
+                const currentDb = loadDB();
+                currentDb.visits = mergeByKey(currentDb.visits, [{ id: snap.id, ...snap.data() }], 'id');
+                saveDB(currentDb);
+                if (typeof onUpdate === 'function') onUpdate();
+              }
+            });
+          }
+        } else if (mode === 'admin') {
+          const [visitsSnap, stampsSnap, rewardsSnap] = await Promise.all([
+            f.db.collection('visits').get(),
+            f.db.collection('stamps').get(),
+            f.db.collection('rewards').get(),
+          ]);
+          if (!visitsSnap.empty) {
+            db.visits = mergeByKey(db.visits, visitsSnap.docs.map((d) => ({ id: d.id, ...d.data() })), 'id');
+          }
+          if (!stampsSnap.empty) {
+            db.stamps = mergeByKey(db.stamps, stampsSnap.docs.map((d) => ({ id: d.id, ...d.data() })), 'id');
+          }
+          if (!rewardsSnap.empty) {
+            db.rewards = mergeByKey(db.rewards, rewardsSnap.docs.map((d) => ({ visitId: d.id, ...d.data() })), 'visitId');
+          }
+
+          if (unsubscribeAdmin) unsubscribeAdmin();
+          unsubscribeAdmin = f.db.collection('visits').onSnapshot((snap) => {
+            const currentDb = loadDB();
+            currentDb.visits = mergeByKey(currentDb.visits, snap.docs.map((d) => ({ id: d.id, ...d.data() })), 'id');
+            saveDB(currentDb);
+            if (typeof onUpdate === 'function') onUpdate();
+          });
+        }
+
+        saveDB(db);
+        if (typeof onUpdate === 'function') onUpdate();
+        return { connected: true };
+      } catch (err) {
+        console.warn('[Firebase] 클라우드 동기화 실패 (로컬 데이터 유지):', err.message || err);
+        return { connected: false, error: err };
+      }
+    },
 
     getSpots(includeInactive = false) {
       const db = loadDB();
@@ -263,14 +407,13 @@
         .sort((a, b) => a.sortOrder - b.sortOrder);
     },
 
-    startVisit(rawFamilyName, requestId) {
+    async startVisit(rawFamilyName, requestId) {
       const name = (rawFamilyName || '').trim();
       if (name.length < 1 || name.length > 20) {
         return { ok: false, error: 'INVALID_NAME', message: '가족 이름을 1~20자로 입력해 주세요.' };
       }
 
       const db = loadDB();
-      // Prevent duplicate creation from rapid double-clicks with same requestId
       if (requestId) {
         const existing = db.visits.find((v) => v.requestId === requestId);
         if (existing) {
@@ -283,8 +426,9 @@
         return { ok: false, error: 'NO_SPOTS', message: '현재 운영 중인 체험 장소가 없습니다.' };
       }
 
+      const cloudUid = await ensureFamilyAuth();
       const session = getFamilySession();
-      const uid = session && session.uid ? session.uid : generateId('uid');
+      const uid = cloudUid || (session && session.uid ? session.uid : generateId('uid'));
       const visitId = generateId('v');
       const visit = {
         id: visitId,
@@ -301,10 +445,16 @@
       db.visits.push(visit);
       saveDB(db);
       setFamilySession({ uid, visitId });
+
+      await writeDocToCloud('visits', visit.id, visit);
       return { ok: true, visit };
     },
 
     clearFamilyVisit() {
+      if (unsubscribeVisit) {
+        unsubscribeVisit();
+        unsubscribeVisit = null;
+      }
       const session = getFamilySession();
       if (session && session.uid) {
         setFamilySession({ uid: session.uid, visitId: null });
@@ -313,7 +463,7 @@
       }
     },
 
-    scanQR(visitId, qrText) {
+    async scanQR(visitId, qrText) {
       const db = loadDB();
       const session = getFamilySession();
       const visit = db.visits.find((v) => v.id === visitId);
@@ -384,6 +534,16 @@
       }
 
       saveDB(db);
+
+      // Sync to Firestore
+      await writeDocToCloud('stamps', newStamp.id, newStamp);
+      if (justCompleted) {
+        await writeDocToCloud('visits', visit.id, visit);
+        if (reward) {
+          await writeDocToCloud('rewards', reward.visitId, reward);
+        }
+      }
+
       return {
         ok: true,
         stamp: newStamp,
@@ -395,11 +555,46 @@
       };
     },
 
-    // Admin Auth
-    loginAdmin(email, password) {
+    // Admin Auth (Firebase Auth + Demo Fallback)
+    async loginAdmin(email, password) {
       const e = (email || '').trim().toLowerCase();
       const p = password || '';
-      if ((e === 'admin@farm.com' && p === 'farm1234') || e === 'demo-google@farm.com') {
+      const f = fb();
+
+      if (e === 'demo-google@farm.com') {
+        if (f) {
+          try {
+            const provider = new global.firebase.auth.GoogleAuthProvider();
+            const res = await f.auth.signInWithPopup(provider);
+            const session = { uid: res.user.uid, email: res.user.email || e, role: 'admin', loggedInAt: Date.now() };
+            setAdminSession(session);
+            return { ok: true, admin: session };
+          } catch (err) {
+            console.warn('[Firebase Google Login] 팝업/설정 미완료로 데모 모드로 진행:', err.message || err);
+          }
+        }
+        const session = { uid: 'admin_1', email: e, role: 'admin', loggedInAt: Date.now() };
+        setAdminSession(session);
+        return { ok: true, admin: session };
+      }
+
+      if (f && e && p) {
+        try {
+          const res = await f.auth.signInWithEmailAndPassword(e, p);
+          const session = { uid: res.user.uid, email: res.user.email || e, role: 'admin', loggedInAt: Date.now() };
+          setAdminSession(session);
+          return { ok: true, admin: session };
+        } catch (err) {
+          if (e === 'admin@farm.com' && p === 'farm1234') {
+            const session = { uid: 'admin_1', email: e, role: 'admin', loggedInAt: Date.now() };
+            setAdminSession(session);
+            return { ok: true, admin: session };
+          }
+          return { ok: false, message: '관리자 계정 정보가 올바르지 않습니다. (예: admin@farm.com / farm1234)' };
+        }
+      }
+
+      if (e === 'admin@farm.com' && p === 'farm1234') {
         const session = { uid: 'admin_1', email: e, role: 'admin', loggedInAt: Date.now() };
         setAdminSession(session);
         return { ok: true, admin: session };
@@ -407,7 +602,17 @@
       return { ok: false, message: '관리자 계정 정보가 올바르지 않습니다. (예: admin@farm.com / farm1234)' };
     },
 
-    logoutAdmin() {
+    async logoutAdmin() {
+      if (unsubscribeAdmin) {
+        unsubscribeAdmin();
+        unsubscribeAdmin = null;
+      }
+      const f = fb();
+      if (f && f.auth.currentUser) {
+        try {
+          await f.auth.signOut();
+        } catch {}
+      }
       setAdminSession(null);
     },
 
@@ -435,7 +640,6 @@
       });
 
       const spotStats = Array.from(spotCounts.values()).sort((a, b) => b.count - a.count);
-      // Assign shared ranks for ties
       let currentRank = 1;
       spotStats.forEach((item, idx) => {
         if (idx > 0 && item.count < spotStats[idx - 1].count) {
@@ -472,7 +676,7 @@
         .sort((a, b) => b.createdAt - a.createdAt);
     },
 
-    redeemReward(visitId, inputCode) {
+    async redeemReward(visitId, inputCode) {
       const admin = getAdminSession();
       if (!admin) {
         return { ok: false, message: '관리자 인증이 필요합니다.' };
@@ -503,6 +707,12 @@
       reward.redeemedBy = admin.email;
       visit.status = 'redeemed';
       saveDB(db);
+
+      await Promise.all([
+        writeDocToCloud('rewards', reward.visitId, reward),
+        writeDocToCloud('visits', visit.id, visit),
+      ]);
+
       return { ok: true, reward, visit };
     },
 
@@ -518,7 +728,7 @@
         });
     },
 
-    saveSpot({ id, name, icon, sortOrder, active, description }) {
+    async saveSpot({ id, name, icon, sortOrder, active, description }) {
       const admin = getAdminSession();
       if (!admin) return { ok: false, message: '관리자 인증이 필요합니다.' };
       const trimmed = (name || '').trim();
@@ -534,6 +744,7 @@
         spot.active = Boolean(active);
         spot.description = (description || '').trim();
         saveDB(db);
+        await writeDocToCloud('spots', spot.id, spot);
         return { ok: true, spot };
       } else {
         const newId = 's' + String(db.spots.length + 1).padStart(2, '0') + '_' + Math.random().toString(36).slice(2, 5);
@@ -548,7 +759,7 @@
         };
         db.spots.push(spot);
         const token = generateToken(newId);
-        db.qr_tokens.push({
+        const tokenObj = {
           id: generateId('qt'),
           spotId: newId,
           token,
@@ -556,23 +767,29 @@
           active: true,
           expiresAt: null,
           createdAt: Date.now(),
-        });
+        };
+        db.qr_tokens.push(tokenObj);
         saveDB(db);
+        await Promise.all([
+          writeDocToCloud('spots', spot.id, spot),
+          writeDocToCloud('qr_tokens', tokenObj.id, tokenObj),
+        ]);
         return { ok: true, spot };
       }
     },
 
-    reissueSpotQR(spotId) {
+    async reissueSpotQR(spotId) {
       const admin = getAdminSession();
       if (!admin) return { ok: false, message: '관리자 인증이 필요합니다.' };
       const db = loadDB();
       const spot = db.spots.find((s) => s.id === spotId);
       if (!spot) return { ok: false, message: '장소를 찾을 수 없습니다.' };
 
-      // Deactivate old tokens
+      const deactivated = [];
       db.qr_tokens.forEach((t) => {
         if (t.spotId === spotId && t.active) {
           t.active = false;
+          deactivated.push(t);
         }
       });
 
@@ -588,6 +805,12 @@
       };
       db.qr_tokens.push(newToken);
       saveDB(db);
+
+      await Promise.all([
+        ...deactivated.map((t) => writeDocToCloud('qr_tokens', t.id, t)),
+        writeDocToCloud('qr_tokens', newToken.id, newToken),
+      ]);
+
       return { ok: true, token: newToken };
     },
 

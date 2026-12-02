@@ -287,29 +287,31 @@
 
   function bindEvents() {
     // T1 Login
-    document.getElementById('admin-login-form').addEventListener('submit', (e) => {
+    document.getElementById('admin-login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const email = document.getElementById('admin-email').value;
       const pw = document.getElementById('admin-password').value;
-      const res = FarmStore.loginAdmin(email, pw);
+      const res = await FarmStore.loginAdmin(email, pw);
       if (!res.ok) {
         showToast(res.message, 'error');
         return;
       }
       checkAuth();
       renderActiveTab();
+      FarmStore.initCloudSync('admin', renderActiveTab);
       showToast('관리자로 로그인했습니다.', 'success');
     });
 
-    document.getElementById('google-demo-login-btn').addEventListener('click', () => {
-      FarmStore.loginAdmin('demo-google@farm.com', '');
+    document.getElementById('google-demo-login-btn').addEventListener('click', async () => {
+      await FarmStore.loginAdmin('demo-google@farm.com', '');
       checkAuth();
       renderActiveTab();
+      FarmStore.initCloudSync('admin', renderActiveTab);
       showToast('Google 데모 계정으로 로그인했습니다.', 'success');
     });
 
-    document.getElementById('admin-logout-btn').addEventListener('click', () => {
-      FarmStore.logoutAdmin();
+    document.getElementById('admin-logout-btn').addEventListener('click', async () => {
+      await FarmStore.logoutAdmin();
       checkAuth();
     });
 
@@ -352,7 +354,7 @@
     // Rewards controls
     document.getElementById('rewards-refresh-btn').addEventListener('click', renderRewards);
 
-    document.getElementById('quick-redeem-form').addEventListener('submit', (e) => {
+    document.getElementById('quick-redeem-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const codeInput = document.getElementById('quick-redeem-code');
       const code = codeInput.value.trim().toUpperCase();
@@ -362,7 +364,7 @@
         showToast('해당 확인 코드의 방문 기록을 찾을 수 없습니다.', 'error');
         return;
       }
-      const res = FarmStore.redeemReward(match.id, code);
+      const res = await FarmStore.redeemReward(match.id, code);
       if (!res.ok) {
         showToast(res.message, 'error');
         return;
@@ -372,10 +374,10 @@
       showToast(`${match.familyName} 선물 지급을 승인했습니다!`, 'success');
     });
 
-    document.getElementById('rewards-table-body').addEventListener('click', (e) => {
+    document.getElementById('rewards-table-body').addEventListener('click', async (e) => {
       const btn = e.target.closest('.redeem-btn');
       if (!btn) return;
-      const res = FarmStore.redeemReward(btn.dataset.visitId);
+      const res = await FarmStore.redeemReward(btn.dataset.visitId);
       if (!res.ok) {
         showToast(res.message, 'error');
         return;
@@ -394,9 +396,9 @@
       if (qrBtn) openQRModal(qrBtn.dataset.spotId);
     });
 
-    document.getElementById('spot-edit-form').addEventListener('submit', (e) => {
+    document.getElementById('spot-edit-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const res = FarmStore.saveSpot({
+      const res = await FarmStore.saveSpot({
         id: document.getElementById('spot-edit-id').value || null,
         name: document.getElementById('spot-edit-name').value,
         icon: document.getElementById('spot-edit-icon').value,
@@ -413,9 +415,9 @@
       showToast('체험 장소가 저장되었습니다.', 'success');
     });
 
-    document.getElementById('qr-reissue-btn').addEventListener('click', () => {
+    document.getElementById('qr-reissue-btn').addEventListener('click', async () => {
       if (!currentQRSpotId) return;
-      const res = FarmStore.reissueSpotQR(currentQRSpotId);
+      const res = await FarmStore.reissueSpotQR(currentQRSpotId);
       if (res.ok) {
         openQRModal(currentQRSpotId);
         renderSpots();
@@ -446,6 +448,7 @@
     bindEvents();
     if (checkAuth()) {
       renderActiveTab();
+      FarmStore.initCloudSync('admin', renderActiveTab);
     }
   }
 
